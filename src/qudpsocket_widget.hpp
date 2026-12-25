@@ -13,7 +13,7 @@ class QUDPSocketWidget : public QWidget
 {
     Q_OBJECT
 public:
-    explicit QUDPSocketWidget(QWidget* parent = 0) : QWidget(parent)
+    explicit QUDPSocketWidget(QMultiDevice* device, QWidget* parent = 0) : QWidget(parent)
     {
         m_remote_host_label = new QLabel(tr("Remote host"), this);
 
@@ -58,7 +58,10 @@ public:
         layout->setColumnStretch(4, 1);
 
         setLayout(layout);
+
+        setMultidevice(device);
     }
+    explicit QUDPSocketWidget(QWidget* parent = 0) : QUDPSocketWidget(nullptr, parent) {}
 
     QPushButton* openButton() const
     {

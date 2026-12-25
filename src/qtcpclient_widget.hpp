@@ -13,7 +13,7 @@ class QTCPClientWidget : public QWidget
 {
     Q_OBJECT
 public:
-    explicit QTCPClientWidget(QWidget* parent = 0) : QWidget(parent)
+    explicit QTCPClientWidget(QMultiDevice* device, QWidget* parent = 0) : QWidget(parent)
     {
         m_remote_host_label = new QLabel(tr("Remote host"), this);
         m_remote_host_edit = new QLineEdit("localhost", this);
@@ -45,7 +45,10 @@ public:
         layout->setColumnStretch(4, 1);
 
         setLayout(layout);
+
+        setMultidevice(device);
     }
+    explicit QTCPClientWidget(QWidget* parent = 0) : QTCPClientWidget(nullptr, parent) {}
 
     QPushButton* openButton() const
     {

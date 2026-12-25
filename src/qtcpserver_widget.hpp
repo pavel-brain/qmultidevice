@@ -13,7 +13,7 @@ class QTCPServerWidget : public QWidget
 {
     Q_OBJECT
 public:
-    explicit QTCPServerWidget(QWidget* parent = 0) : QWidget(parent)
+    explicit QTCPServerWidget(QMultiDevice* device, QWidget* parent = 0) : QWidget(parent)
     {
         m_local_port_label = new QLabel(tr("Local port"), this);
         m_local_port_spinbox = new QSpinBox(this);
@@ -49,7 +49,10 @@ public:
         layout->setColumnStretch(4, 1);
 
         setLayout(layout);
+
+        setMultidevice(device);
     }
+    explicit QTCPServerWidget(QWidget* parent = 0) : QTCPServerWidget(nullptr, parent) {}
 
     QPushButton* openButton() const
     {

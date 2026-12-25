@@ -2,6 +2,7 @@
 
 #include <qmultidevice.h>
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QLabel>
 #include <QLayout>
@@ -16,7 +17,7 @@ class QSerialPortWidget : public QWidget
 public:
     static inline const char parity_char[] = {'N', 'E', 'O', 'S', 'M'};
 
-    explicit QSerialPortWidget(QWidget* parent = 0) : QWidget(parent)
+    explicit QSerialPortWidget(QMultiDevice* device, QWidget* parent = 0) : QWidget(parent)
     {
         m_serial_port_label = new QLabel(tr("Serial port name"), this);
         m_serial_port_label->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
@@ -25,6 +26,8 @@ public:
                 &QComboBox::currentTextChanged,
                 this,
                 &QSerialPortWidget::comboBoxSerialPortChanged);
+
+        m_reconnect_checkbox = new QCheckBox(tr("Auto reconnect"), this);
 
         m_refresh_ports_button = new QToolButton(this);
         m_refresh_ports_button->setText(QString(QChar(0x27F3)));
@@ -50,25 +53,30 @@ public:
 
         auto layout = new QGridLayout(this);
         layout->addWidget(m_serial_port_label, 0, 0);
-        layout->addWidget(m_refresh_ports_button, 0, 1);
-        layout->addWidget(m_serial_port_combobox, 1, 0, 1, 2);
-        layout->addWidget(m_vidpid_label, 0, 2);
-        layout->addWidget(m_vidpid_edit, 1, 2);
-        layout->addWidget(m_baudrate_label, 0, 3);
-        layout->addWidget(m_baudrate_combobox, 1, 3);
-        layout->addWidget(m_parity_label, 0, 4);
-        layout->addWidget(m_parity_combobox, 1, 4);
-        layout->addWidget(m_open_button, 1, 5);
+        layout->addWidget(m_reconnect_checkbox, 0, 1);
+        layout->addWidget(m_refresh_ports_button, 0, 2);
+        layout->addWidget(m_serial_port_combobox, 1, 0, 1, 3);
+        layout->addWidget(m_vidpid_label, 0, 3);
+        layout->addWidget(m_vidpid_edit, 1, 3);
+        layout->addWidget(m_baudrate_label, 0, 4);
+        layout->addWidget(m_baudrate_combobox, 1, 4);
+        layout->addWidget(m_parity_label, 0, 5);
+        layout->addWidget(m_parity_combobox, 1, 5);
+        layout->addWidget(m_open_button, 1, 6);
 
-        layout->setColumnStretch(0, 2);
-        layout->setColumnStretch(1, 1);
-        layout->setColumnStretch(2, 1);
+        layout->setColumnStretch(0, 1);
+        layout->setColumnStretch(1, 0);
+        layout->setColumnStretch(2, 0);
         layout->setColumnStretch(3, 1);
         layout->setColumnStretch(4, 1);
         layout->setColumnStretch(5, 1);
+        layout->setColumnStretch(6, 1);
 
         setLayout(layout);
+
+        setMultidevice(device);
     }
+    explicit QSerialPortWidget(QWidget* parent = 0) : QSerialPortWidget(nullptr, parent) {}
 
     void setExpectedVidPid(const QPair<uint16_t, uint16_t> id = {})
     {
@@ -126,17 +134,30 @@ public:
     void saveSettings(QSettings& settings)
     {
         settings.beginGroup("serial_port_settings");
+        settings.setValue("port_name", m_serial_port_combobox->currentText());
         settings.setValue("baudrate", m_baudrate_combobox->currentText());
         settings.setValue("parity", m_parity_combobox->currentIndex());
+        settings.setValue("reconnect", m_reconnect_checkbox->isChecked());
+        settings.setValue("last_connection", m_last_connection);
         settings.endGroup();
     }
     void loadSettings(QSettings& settings)
     {
         settings.beginGroup("serial_port_settings");
+        QString port_name =
+            settings.value("port_name", m_serial_port_combobox->currentText()).toString();
+        auto index = m_serial_port_combobox->findText(port_name);
+        if (index >= 0)
+        {
+            m_serial_port_combobox->setCurrentIndex(index);
+        }
         m_baudrate_combobox->setCurrentText(
             settings.value("baudrate", m_baudrate_combobox->currentText()).toString());
         m_parity_combobox->setCurrentIndex(
             settings.value("parity", m_parity_combobox->currentIndex()).toInt());
+        m_reconnect_checkbox->setChecked(
+            settings.value("reconnect", m_reconnect_checkbox->isChecked()).toBool());
+        m_last_connection = settings.value("last_connection", m_last_connection).toString();
         settings.endGroup();
     }
 
@@ -151,6 +172,16 @@ public slots:
             m_serial_port_combobox->clear();
             m_serial_port_combobox->addItems(availabel_ports.first);
             m_serial_port_combobox->setCurrentIndex(availabel_ports.second);
+
+            if (m_reconnect_checkbox->isChecked() && !m_last_connection.isEmpty())
+            {
+                int index = m_serial_port_combobox->findText(m_last_connection);
+                if (index >= 0)
+                {
+                    m_serial_port_combobox->setCurrentIndex(index);
+                    open();
+                }
+            }
         }
     }
 
@@ -178,6 +209,7 @@ private slots:
             if (m_device->isActive() &&
                 (m_device->connectionType() == QMultiDevice::ConnectionType::Serial))
             {
+                m_last_connection.clear();
                 close();
             }
             else
@@ -195,6 +227,7 @@ private slots:
             m_baudrate_combobox->setEnabled(false);
             m_parity_combobox->setEnabled(false);
             m_open_button->setText(tr("Serial close"));
+            m_last_connection = m_serial_port_combobox->currentText();
         }
     }
 
@@ -230,6 +263,7 @@ private slots:
 
 private:
     QLabel* m_serial_port_label;
+    QCheckBox* m_reconnect_checkbox;
     QComboBox* m_serial_port_combobox;
     QToolButton* m_refresh_ports_button;
 
@@ -248,4 +282,6 @@ private:
     QPair<uint16_t, uint16_t> m_selected_id = {};
 
     QMultiDevice* m_device = nullptr;
+
+    QString m_last_connection;
 };

@@ -188,7 +188,6 @@ bool QMultiDevice::close()
     }
 
     m_remote_address = IPPORT();
-
     return true;
 }
 
@@ -235,6 +234,8 @@ bool QMultiDevice::openSerial(const QString& port, const uint32_t& baudrate, con
 
     if (m_serial->open(QIODevice::ReadWrite))
     {
+        m_serial->setDataTerminalReady(true);
+        // m_serial->setRequestToSend(true);
         emit interfaceStatus(tr("Serial port %1 opened").arg(m_serial->portName()));
         emit connected(ConnectionType::Serial);
         return true;
