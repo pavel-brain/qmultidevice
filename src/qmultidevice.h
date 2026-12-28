@@ -1,10 +1,17 @@
 #pragma once
 
+#ifndef NETWORK_NOT_USED
 #include <QtNetwork/QNetworkAddressEntry>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
 #include <QtNetwork/QUdpSocket>
+#endif
+
+#ifndef SERIALPORT_NOT_USED
 #include <QtSerialPort/QSerialPort>
+#endif
+
+#include <QMap>
 
 class QMultiDevice : public QObject
 {
@@ -23,6 +30,16 @@ public:
         TCPServer
     };
 
+#ifndef SERIALPORT_NOT_USED
+    static inline const QMap<char, QSerialPort::Parity> serialParityValues = {
+        {'N', QSerialPort::NoParity},
+        {'E', QSerialPort::EvenParity},
+        {'O', QSerialPort::OddParity},
+        {'S', QSerialPort::SpaceParity},
+        {'M', QSerialPort::MarkParity}};
+#endif
+
+#ifndef NETWORK_NOT_USED
     struct IPPORT
     {
         uint32_t host;
@@ -51,12 +68,7 @@ public:
             return (rhs.host == host) && (rhs.port == port);
         }
     };
-
-    const QMap<char, QSerialPort::Parity> serialParityValues = {{'N', QSerialPort::NoParity},
-                                                                {'E', QSerialPort::EvenParity},
-                                                                {'O', QSerialPort::OddParity},
-                                                                {'S', QSerialPort::SpaceParity},
-                                                                {'M', QSerialPort::MarkParity}};
+#endif
 
     explicit QMultiDevice(QObject* parent = nullptr);
     ~QMultiDevice();
@@ -67,6 +79,7 @@ public:
 
     bool close();
     bool closePeer(const QString& peer = {});
+
     bool openSerial(const QString& port,
                     const uint32_t& baudrate = 921600,
                     const char& parity = 'N');
@@ -74,25 +87,41 @@ public:
     uint32_t serialBaudrate() const;
     char serialParity() const;
 
+    static QStringList serialBaudrates();
+    static QPair<QStringList, int> getSerialPorts(const QString& current_portname,
+                                                  const QPair<uint16_t, uint16_t>& vid_pid = {});
+    static QPair<uint16_t, uint16_t> getSerialVIDPID(const QString& port_name);
+
     bool bindUDPSocket(const QString& remote_host,
                        const uint16_t& remote_port,
                        const uint16_t& local_port = 0);
+#ifndef NETWORK_NOT_USED
     bool bindUDPSocket(const QHostAddress& remote_host,
                        const uint16_t& remote_port,
                        const uint16_t& local_port = 0);
+#endif
 
     bool openTCPSocket(const QString& remote_host, const uint16_t& remote_port);
+#ifndef NETWORK_NOT_USED
     bool openTCPSocket(const QHostAddress& remote_host, const uint16_t& remote_port);
-
+#endif
     bool bindTCPServer(const uint16_t& local_port);
-    QList<QTcpSocket*> tcpServerPeers() const&;
 
+#ifndef NETWORK_NOT_USED
+    QList<QTcpSocket*> tcpServerPeers() const&;
     QHostAddress remoteHost() const;
     QHostAddress localHost() const;
+
+    static QList<QNetworkAddressEntry> getNetworkAddresses();
+    static QHostAddress getLocalAddress(const QHostAddress& remote_host);
+#endif
     uint16_t remotePort() const;
     uint16_t localPort() const;
 
+    static QStringList getAvailableIPs();
+
     bool setDestination(const QString& dst);
+
     uint32_t write(const QByteArray& data);
     uint32_t writeTo(const QString& dst, const QByteArray& data);
     uint32_t available();
@@ -102,15 +131,6 @@ public:
     QByteArray transceive(const QByteArray& data,
                           const uint32_t& expected_bytes = 0,
                           const uint32_t& timeout_ms = 0);
-
-    // Static section
-    static QStringList serialBaudrates();
-    static QPair<QStringList, int> getSerialPorts(const QString& current_portname,
-                                                  const QPair<uint16_t, uint16_t>& vid_pid = {});
-    static QPair<uint16_t, uint16_t> getSerialVIDPID(const QString& port_name);
-    static QList<QNetworkAddressEntry> getNetworkAddresses();
-    static QHostAddress getLocalAddress(const QHostAddress& remote_host);
-    static QStringList getAvailableIPs();
 
 signals:
     void connected(const ConnectionType& connection_type);
@@ -129,18 +149,27 @@ signals:
     void readyRead();
 
 private slots:
+#ifndef SERIALPORT_NOT_USED
     void serialErrorOccurred(const QSerialPort::SerialPortError& error);
+#endif
+
+#ifndef NETWORK_NOT_USED
     void socketErrorOccurred(const QAbstractSocket::SocketError& error);
     void tcpServerNewConnection();
     void tcpServerCloseConnection();
+#endif
 
 protected:
     int m_last_error = 0;
     QString m_last_error_string;
+    void clearError();
 
+#ifndef SERIALPORT_NOT_USED
     // Serial port
     QSerialPort* m_serial = nullptr;
+#endif
 
+#ifndef NETWORK_NOT_USED
     // UDP socket
     QUdpSocket* m_udp_socket = nullptr;
 
@@ -152,6 +181,6 @@ protected:
     // Last active peer
     IPPORT m_remote_address;
 
-    void clearError();
     static bool equalSocketAddress(const QTcpSocket& l_socket, const IPPORT& r_address);
+#endif
 };

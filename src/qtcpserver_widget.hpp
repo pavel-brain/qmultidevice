@@ -64,6 +64,7 @@ public:
         return m_local_port_spinbox->value();
     }
 
+#ifndef NETWORK_NOT_USED
     QList<QPair<QString, uint16_t>> peers() const
     {
         QList<QPair<QString, uint16_t>> result;
@@ -74,6 +75,7 @@ public:
         }
         return result;
     }
+#endif
 
     void setMultidevice(QMultiDevice* device)
     {

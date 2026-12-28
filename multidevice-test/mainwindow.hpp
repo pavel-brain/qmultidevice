@@ -55,6 +55,8 @@ public:
         m_connection_tabs->addTab(m_serial_port_tab, tr("Serial port"));
         m_serial_port_tab->setMultidevice(m_device);
 
+        m_serial_port_tab->refresh();
+
         // TCP Client connection
         m_tcp_client_tab = new QTCPClientWidget(this);
         m_connection_tabs->addTab(m_tcp_client_tab, tr("TCP Client"));
@@ -70,7 +72,6 @@ public:
         m_connection_tabs->addTab(m_udp_socket_tab, tr("UDP Socket"));
         m_udp_socket_tab->setMultidevice(m_device);
 
-        m_serial_port_tab->refresh();
         m_udp_socket_tab->refresh();
 
         // Sending message
@@ -161,6 +162,7 @@ private:
     QTCPClientWidget* m_tcp_client_tab;
     QTCPServerWidget* m_tcp_server_tab;
     QUDPSocketWidget* m_udp_socket_tab;
+
     QHBoxLayout* m_message_layout;
     QLineEdit* m_message_edit;
     QPushButton* m_send_button;

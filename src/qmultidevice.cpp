@@ -15,9 +15,188 @@ QMultiDevice::~QMultiDevice()
     close();
 }
 
+bool QMultiDevice::isActive() const
+{
+    return
+#ifndef SERIALPORT_NOT_USED
+        m_serial ||
+#endif
+#ifndef NETWORK_NOT_USED
+        m_udp_socket || m_tcp_socket || m_tcp_server ||
+#endif
+        false;
+}
+
+QMultiDevice::ConnectionType QMultiDevice::connectionType() const
+{
+#ifndef SERIALPORT_NOT_USED
+    if (m_serial)
+        return ConnectionType::Serial;
+#endif
+#ifndef NETWORK_NOT_USED
+    if (m_udp_socket)
+        return ConnectionType::UDPSocket;
+    if (m_tcp_socket)
+        return ConnectionType::TCPSocket;
+    if (m_tcp_server)
+        return ConnectionType::TCPServer;
+#endif
+    return ConnectionType::Unknonwn;
+}
+
+QPair<int, QString> QMultiDevice::lastError() const
+{
+    return qMakePair(m_last_error, m_last_error_string);
+}
+
+void QMultiDevice::clearError()
+{
+    m_last_error = 0;
+    m_last_error_string.clear();
+}
+
+bool QMultiDevice::close()
+{
+    clearError();
+    if (0)
+    {
+    }
+#ifndef SERIALPORT_NOT_USED
+    else if (m_serial)
+    {
+        if (m_serial->isOpen())
+        {
+            m_serial->close();
+            emit disconnected(ConnectionType::Serial);
+            emit interfaceStatus(tr("Serial port closed"));
+        }
+        m_serial->deleteLater();
+        m_serial = nullptr;
+    }
+#endif
+#ifndef NETWORK_NOT_USED
+    else if (m_udp_socket)
+    {
+        m_udp_socket->close();
+        emit disconnected(ConnectionType::UDPSocket);
+        emit interfaceStatus(tr("UDP socket unbinded"));
+
+        m_udp_socket->deleteLater();
+        m_udp_socket = nullptr;
+    }
+    else if (m_tcp_socket)
+    {
+        if (m_tcp_socket->isOpen())
+        {
+            m_tcp_socket->close();
+            emit disconnected(ConnectionType::TCPSocket);
+            emit interfaceStatus(tr("TCP socket closed"));
+        }
+        m_tcp_socket->deleteLater();
+        m_tcp_socket = nullptr;
+    }
+    else if (m_tcp_server)
+    {
+        closePeer();
+        m_tcp_server->close();
+        emit disconnected(ConnectionType::TCPServer);
+        emit interfaceStatus(tr("TCP server unbinded"));
+
+        m_tcp_server->deleteLater();
+        m_tcp_server = nullptr;
+    }
+    m_remote_address = IPPORT();
+#endif
+
+    return true;
+}
+
+bool QMultiDevice::openSerial(const QString& port, const uint32_t& baudrate, const char& parity)
+{
+    close();
+#ifndef SERIALPORT_NOT_USED
+    clearError();
+
+    m_serial = new QSerialPort(this);
+    m_serial->setPortName(port.split(' ')[0]);
+    m_serial->setBaudRate(baudrate);
+    m_serial->setParity(serialParityValues.value(std::toupper(parity), QSerialPort::NoParity));
+
+    QObject::connect(
+        m_serial, &QSerialPort::errorOccurred, this, &QMultiDevice::serialErrorOccurred);
+    QObject::connect(m_serial, &QSerialPort::readyRead, this, &QMultiDevice::readyRead);
+
+    if (m_serial->open(QIODevice::ReadWrite))
+    {
+        emit interfaceStatus(tr("Serial port %1 opened").arg(m_serial->portName()));
+        emit connected(ConnectionType::Serial);
+        return true;
+    }
+    close();
+#else
+    Q_UNUSED(port);
+    Q_UNUSED(baudrate);
+    Q_UNUSED(parity);
+    m_last_error_string = tr("Serial interface not supported");
+    emit errorOccurred(m_last_error_string);
+#endif
+    return false;
+}
+
+QString QMultiDevice::serialPortName() const
+{
+#ifndef SERIALPORT_NOT_USED
+    if (m_serial)
+        return m_serial->portName();
+#endif
+    return QString();
+}
+
+uint32_t QMultiDevice::serialBaudrate() const
+{
+#ifndef SERIALPORT_NOT_USED
+    if (m_serial)
+        return m_serial->baudRate();
+#endif
+    return 0;
+}
+
+char QMultiDevice::serialParity() const
+{
+#ifndef SERIALPORT_NOT_USED
+    if (m_serial)
+    {
+        for (auto& key : serialParityValues.keys())
+        {
+            if (m_serial->parity() == serialParityValues[key])
+                return key;
+        }
+    }
+#endif
+    return '\0';
+}
+
+#ifndef SERIALPORT_NOT_USED
+void QMultiDevice::serialErrorOccurred(const QSerialPort::SerialPortError& error)
+{
+    if (m_serial && (error != QSerialPort::SerialPortError::NoError))
+    {
+        m_last_error = error;
+        m_last_error_string = m_serial->errorString();
+        emit errorOccurred(m_last_error_string);
+        if ((error == QSerialPort::SerialPortError::ResourceError) ||
+            (error == QSerialPort::SerialPortError::PermissionError))
+        {
+            close();
+        }
+    }
+}
+#endif
+
 /*static*/ QStringList QMultiDevice::serialBaudrates()
 {
     QStringList result;
+#ifndef SERIALPORT_NOT_USED
     for (const auto& baudrate : QSerialPortInfo::standardBaudRates())
     {
         result.append(QString::number(baudrate));
@@ -26,6 +205,7 @@ QMultiDevice::~QMultiDevice()
     {
         result.append("921600");
     }
+#endif
     return result;
 }
 
@@ -33,6 +213,8 @@ QMultiDevice::~QMultiDevice()
     const QString& current_portname, const QPair<uint16_t, uint16_t>& vid_pid)
 {
     QStringList ports;
+    int index = -1;
+#ifndef SERIALPORT_NOT_USED
     QVector<int> found_by_vidpid;
     for (const auto& port : QSerialPortInfo::availablePorts())
     {
@@ -44,7 +226,6 @@ QMultiDevice::~QMultiDevice()
         }
     }
 
-    int index = -1;
     int prev_index = ports.indexOf(current_portname);
     if ((prev_index != -1) && (found_by_vidpid.isEmpty() || found_by_vidpid.contains(prev_index)))
     {
@@ -58,11 +239,18 @@ QMultiDevice::~QMultiDevice()
     {
         index = 0;
     }
+#else
+    Q_UNUSED(current_portname);
+    Q_UNUSED(vid_pid);
+    ports.append(tr("<Serial interface not supported>"));
+    index = 0;
+#endif
     return qMakePair(ports, index);
 }
 
 QPair<uint16_t, uint16_t> QMultiDevice::getSerialVIDPID(const QString& port_name)
 {
+#ifndef SERIALPORT_NOT_USED
     QString name = port_name.split(' ')[0];
     for (const auto& port : QSerialPortInfo::availablePorts())
     {
@@ -71,9 +259,161 @@ QPair<uint16_t, uint16_t> QMultiDevice::getSerialVIDPID(const QString& port_name
             return qMakePair(port.vendorIdentifier(), port.productIdentifier());
         }
     }
+#else
+    Q_UNUSED(port_name);
+#endif
     return qMakePair(0, 0);
 }
 
+bool QMultiDevice::closePeer(const QString& peer)
+{
+#ifndef NETWORK_NOT_USED
+    if (m_tcp_server)
+    {
+        if (!peer.isEmpty())
+        {
+            IPPORT remote(peer);
+            for (const auto& socket : m_tcp_server_sockets)
+            {
+                if (equalSocketAddress(*socket, remote))
+                    socket->close();
+                return true;
+            }
+            return false;
+        }
+        else
+        {
+            for (const auto& socket : m_tcp_server_sockets)
+            {
+                socket->close();
+            }
+            return true;
+        }
+    }
+#else
+    Q_UNUSED(peer);
+#endif
+    return false;
+}
+
+bool QMultiDevice::bindUDPSocket(const QString& remote_host,
+                                 const uint16_t& remote_port,
+                                 const uint16_t& local_port)
+{
+#ifndef NETWORK_NOT_USED
+    QHostAddress remote(remote_host);
+    if (remote_host.compare("localhost", Qt::CaseInsensitive) == 0)
+        remote = QHostAddress::LocalHost;
+    return bindUDPSocket(remote, remote_port, local_port);
+#else
+    Q_UNUSED(remote_host);
+    Q_UNUSED(remote_port);
+    Q_UNUSED(local_port);
+    close();
+    m_last_error_string = tr("Network interface not supported");
+    emit errorOccurred(m_last_error_string);
+    return false;
+#endif
+}
+
+#ifndef NETWORK_NOT_USED
+bool QMultiDevice::bindUDPSocket(const QHostAddress& remote_host,
+                                 const uint16_t& remote_port,
+                                 const uint16_t& local_port)
+{
+    close();
+    m_udp_socket = new QUdpSocket(this);
+    QObject::connect(
+        m_udp_socket, &QUdpSocket::errorOccurred, this, &QMultiDevice::socketErrorOccurred);
+    QObject::connect(m_udp_socket, &QUdpSocket::readyRead, this, &QMultiDevice::readyRead);
+
+    if (m_udp_socket->bind(/*getLocalAddress(remote_host),*/ local_port))
+    {
+        m_remote_address.host = remote_host.toIPv4Address();
+        m_remote_address.port = remote_port;
+        emit interfaceStatus(tr("UDP socket binded to port %1").arg(localPort()));
+        emit connected(ConnectionType::UDPSocket);
+        return true;
+    }
+    close();
+    return false;
+}
+#endif
+
+bool QMultiDevice::openTCPSocket(const QString& remote_host, const uint16_t& remote_port)
+{
+#ifndef NETWORK_NOT_USED
+    QHostAddress remote(remote_host);
+    if (remote_host.compare("localhost", Qt::CaseInsensitive) == 0)
+        remote = QHostAddress::LocalHost;
+    return openTCPSocket(remote, remote_port);
+#else
+    Q_UNUSED(remote_host);
+    Q_UNUSED(remote_port);
+    close();
+    m_last_error_string = tr("Network interface not supported");
+    emit errorOccurred(m_last_error_string);
+    return false;
+#endif
+}
+
+#ifndef NETWORK_NOT_USED
+bool QMultiDevice::openTCPSocket(const QHostAddress& remote_host, const uint16_t& remote_port)
+{
+    close();
+    m_tcp_socket = new QTcpSocket(this);
+    QObject::connect(
+        m_tcp_socket, &QTcpSocket::errorOccurred, this, &QMultiDevice::socketErrorOccurred);
+    QObject::connect(m_tcp_socket, &QUdpSocket::readyRead, this, &QMultiDevice::readyRead);
+
+    m_tcp_socket->connectToHost(remote_host, remote_port);
+    if (m_tcp_socket->error() == QAbstractSocket::SocketError::UnknownSocketError)
+    {
+        if (m_tcp_socket->waitForConnected(default_connect_timeout))
+        {
+            m_remote_address.host = remote_host.toIPv4Address();
+            m_remote_address.port = remote_port;
+            emit interfaceStatus(
+                tr("TCP socket connected to %1:%2").arg(remoteHost().toString()).arg(remote_port));
+            emit connected(ConnectionType::TCPSocket);
+            return true;
+        }
+        socketErrorOccurred(m_tcp_socket->error());
+    }
+
+    close();
+    return false;
+}
+#endif
+
+bool QMultiDevice::bindTCPServer(const uint16_t& local_port)
+{
+    close();
+#ifndef NETWORK_NOT_USED
+    m_tcp_server = new QTcpServer(this);
+
+    QObject::connect(
+        m_tcp_server, &QTcpServer::acceptError, this, &QMultiDevice::socketErrorOccurred);
+    QObject::connect(
+        m_tcp_server, &QTcpServer::newConnection, this, &QMultiDevice::tcpServerNewConnection);
+
+    if (m_tcp_server->listen(QHostAddress::Any, local_port))
+    {
+        m_remote_address = {};
+        emit interfaceStatus(tr("TCP server binded to port %1").arg(localPort()));
+        emit connected(ConnectionType::TCPServer);
+        return true;
+    }
+    close();
+#else
+    Q_UNUSED(local_port);
+    m_last_error_string = tr("Network interface not supported");
+    emit errorOccurred(m_last_error_string);
+#endif
+    return false;
+}
+
+#ifndef NETWORK_NOT_USED
 /*static*/ QList<QNetworkAddressEntry> QMultiDevice::getNetworkAddresses()
 {
     QList<QNetworkAddressEntry> addresses;
@@ -105,271 +445,6 @@ QPair<uint16_t, uint16_t> QMultiDevice::getSerialVIDPID(const QString& port_name
     return QHostAddress::Null;
 }
 
-/*static*/ QStringList QMultiDevice::getAvailableIPs()
-{
-    QStringList ips;
-    for (const auto& address : getNetworkAddresses())
-        ips.append(QHostAddress(address.ip().toIPv4Address()).toString());
-    return ips;
-}
-
-bool QMultiDevice::isActive() const
-{
-    return m_serial || m_udp_socket || m_tcp_socket || m_tcp_server;
-}
-
-QMultiDevice::ConnectionType QMultiDevice::connectionType() const
-{
-    if (m_serial)
-        return ConnectionType::Serial;
-    else if (m_udp_socket)
-        return ConnectionType::UDPSocket;
-    else if (m_tcp_socket)
-        return ConnectionType::TCPSocket;
-    else if (m_tcp_server)
-        return ConnectionType::TCPServer;
-    else
-        return ConnectionType::Unknonwn;
-}
-
-QPair<int, QString> QMultiDevice::lastError() const
-{
-    return qMakePair(m_last_error, m_last_error_string);
-}
-
-void QMultiDevice::clearError()
-{
-    m_last_error = 0;
-    m_last_error_string.clear();
-}
-
-bool QMultiDevice::close()
-{
-    clearError();
-    if (m_serial)
-    {
-        if (m_serial->isOpen())
-        {
-            m_serial->close();
-            emit disconnected(ConnectionType::Serial);
-            emit interfaceStatus(tr("Serial port closed"));
-        }
-        m_serial->deleteLater();
-        m_serial = nullptr;
-    }
-    else if (m_udp_socket)
-    {
-        m_udp_socket->close();
-        emit disconnected(ConnectionType::UDPSocket);
-        emit interfaceStatus(tr("UDP socket unbinded"));
-
-        m_udp_socket->deleteLater();
-        m_udp_socket = nullptr;
-    }
-    else if (m_tcp_socket)
-    {
-        if (m_tcp_socket->isOpen())
-        {
-            m_tcp_socket->close();
-            emit disconnected(ConnectionType::TCPSocket);
-            emit interfaceStatus(tr("TCP socket closed"));
-        }
-        m_tcp_socket->deleteLater();
-        m_tcp_socket = nullptr;
-    }
-    else if (m_tcp_server)
-    {
-        closePeer();
-        m_tcp_server->close();
-        emit disconnected(ConnectionType::TCPServer);
-        emit interfaceStatus(tr("TCP server unbinded"));
-
-        m_tcp_server->deleteLater();
-        m_tcp_server = nullptr;
-    }
-
-    m_remote_address = IPPORT();
-
-    return true;
-}
-
-bool QMultiDevice::closePeer(const QString& peer)
-{
-    if (m_tcp_server)
-    {
-        if (!peer.isEmpty())
-        {
-            IPPORT remote(peer);
-            for (const auto& socket : m_tcp_server_sockets)
-            {
-                if (equalSocketAddress(*socket, remote))
-                    socket->close();
-                return true;
-            }
-            return false;
-        }
-        else
-        {
-            for (const auto& socket : m_tcp_server_sockets)
-            {
-                socket->close();
-            }
-            return true;
-        }
-    }
-    return false;
-}
-
-bool QMultiDevice::openSerial(const QString& port, const uint32_t& baudrate, const char& parity)
-{
-    close();
-    clearError();
-
-    m_serial = new QSerialPort(this);
-    m_serial->setPortName(port.split(' ')[0]);
-    m_serial->setBaudRate(baudrate);
-    m_serial->setParity(serialParityValues.value(std::toupper(parity), QSerialPort::NoParity));
-
-    QObject::connect(
-        m_serial, &QSerialPort::errorOccurred, this, &QMultiDevice::serialErrorOccurred);
-    QObject::connect(m_serial, &QSerialPort::readyRead, this, &QMultiDevice::readyRead);
-
-    if (m_serial->open(QIODevice::ReadWrite))
-    {
-        emit interfaceStatus(tr("Serial port %1 opened").arg(m_serial->portName()));
-        emit connected(ConnectionType::Serial);
-        return true;
-    }
-    close();
-    return false;
-}
-
-QString QMultiDevice::serialPortName() const
-{
-    return m_serial ? m_serial->portName() : QString();
-}
-
-uint32_t QMultiDevice::serialBaudrate() const
-{
-    return m_serial ? m_serial->baudRate() : 0;
-}
-
-char QMultiDevice::serialParity() const
-{
-    if (m_serial)
-    {
-        for (auto& key : serialParityValues.keys())
-        {
-            if (m_serial->parity() == serialParityValues[key])
-                return key;
-        }
-    }
-    return '\0';
-}
-
-void QMultiDevice::serialErrorOccurred(const QSerialPort::SerialPortError& error)
-{
-    if (m_serial && (error != QSerialPort::SerialPortError::NoError))
-    {
-        m_last_error = error;
-        m_last_error_string = m_serial->errorString();
-        emit errorOccurred(m_last_error_string);
-        if ((error == QSerialPort::SerialPortError::ResourceError) ||
-            (error == QSerialPort::SerialPortError::PermissionError))
-        {
-            close();
-        }
-    }
-}
-
-bool QMultiDevice::bindUDPSocket(const QString& remote_host,
-                                 const uint16_t& remote_port,
-                                 const uint16_t& local_port)
-{
-    QHostAddress remote(remote_host);
-    if (remote_host.compare("localhost", Qt::CaseInsensitive) == 0)
-        remote = QHostAddress::LocalHost;
-    return bindUDPSocket(remote, remote_port, local_port);
-}
-
-bool QMultiDevice::bindUDPSocket(const QHostAddress& remote_host,
-                                 const uint16_t& remote_port,
-                                 const uint16_t& local_port)
-{
-    close();
-    m_udp_socket = new QUdpSocket(this);
-    QObject::connect(
-        m_udp_socket, &QUdpSocket::errorOccurred, this, &QMultiDevice::socketErrorOccurred);
-    QObject::connect(m_udp_socket, &QUdpSocket::readyRead, this, &QMultiDevice::readyRead);
-
-    if (m_udp_socket->bind(/*getLocalAddress(remote_host),*/ local_port))
-    {
-        m_remote_address.host = remote_host.toIPv4Address();
-        m_remote_address.port = remote_port;
-        emit interfaceStatus(tr("UDP socket binded to port %1").arg(localPort()));
-        emit connected(ConnectionType::UDPSocket);
-        return true;
-    }
-    close();
-    return false;
-}
-
-bool QMultiDevice::openTCPSocket(const QString& remote_host, const uint16_t& remote_port)
-{
-    QHostAddress remote(remote_host);
-    if (remote_host.compare("localhost", Qt::CaseInsensitive) == 0)
-        remote = QHostAddress::LocalHost;
-    return openTCPSocket(remote, remote_port);
-}
-
-bool QMultiDevice::openTCPSocket(const QHostAddress& remote_host, const uint16_t& remote_port)
-{
-    close();
-    m_tcp_socket = new QTcpSocket(this);
-    QObject::connect(
-        m_tcp_socket, &QTcpSocket::errorOccurred, this, &QMultiDevice::socketErrorOccurred);
-    QObject::connect(m_tcp_socket, &QUdpSocket::readyRead, this, &QMultiDevice::readyRead);
-
-    m_tcp_socket->connectToHost(remote_host, remote_port);
-    if (m_tcp_socket->error() == QAbstractSocket::SocketError::UnknownSocketError)
-    {
-        if (m_tcp_socket->waitForConnected(default_connect_timeout))
-        {
-            m_remote_address.host = remote_host.toIPv4Address();
-            m_remote_address.port = remote_port;
-            emit interfaceStatus(
-                tr("TCP socket connected to %1:%2").arg(remoteHost().toString()).arg(remote_port));
-            emit connected(ConnectionType::TCPSocket);
-            return true;
-        }
-        socketErrorOccurred(m_tcp_socket->error());
-    }
-
-    close();
-    return false;
-}
-
-bool QMultiDevice::bindTCPServer(const uint16_t& local_port)
-{
-    close();
-    m_tcp_server = new QTcpServer(this);
-
-    QObject::connect(
-        m_tcp_server, &QTcpServer::acceptError, this, &QMultiDevice::socketErrorOccurred);
-    QObject::connect(
-        m_tcp_server, &QTcpServer::newConnection, this, &QMultiDevice::tcpServerNewConnection);
-
-    if (m_tcp_server->listen(QHostAddress::Any, local_port))
-    {
-        m_remote_address = {};
-        emit interfaceStatus(tr("TCP server binded to port %1").arg(localPort()));
-        emit connected(ConnectionType::TCPServer);
-        return true;
-    }
-    close();
-    return false;
-}
-
 QList<QTcpSocket*> QMultiDevice::tcpServerPeers() const&
 {
     return m_tcp_server_sockets;
@@ -394,28 +469,6 @@ QHostAddress QMultiDevice::QMultiDevice::localHost() const
     else if (m_tcp_server)
     {
         return QHostAddress(m_tcp_server->serverAddress().toIPv4Address());
-    }
-    return QHostAddress::Null;
-}
-
-uint16_t QMultiDevice::QMultiDevice::remotePort() const
-{
-    return (m_udp_socket || m_tcp_socket || m_tcp_server) ? m_remote_address.port : 0;
-}
-
-uint16_t QMultiDevice::QMultiDevice::localPort() const
-{
-    if (m_udp_socket)
-    {
-        return m_udp_socket->localPort();
-    }
-    else if (m_tcp_socket)
-    {
-        return m_tcp_socket->localPort();
-    }
-    else if (m_tcp_server)
-    {
-        return m_tcp_server->serverPort();
     }
     return QHostAddress::Null;
 }
@@ -486,15 +539,60 @@ void QMultiDevice::tcpServerCloseConnection()
                 .arg(socket->peerPort()));
     }
 }
+#endif  // NETWORK_NOT_USED
+
+uint16_t QMultiDevice::QMultiDevice::remotePort() const
+{
+#ifndef NETWORK_NOT_USED
+    if (m_udp_socket || m_tcp_socket || m_tcp_server)
+        return m_remote_address.port;
+#endif
+    return 0;
+}
+
+uint16_t QMultiDevice::QMultiDevice::localPort() const
+{
+#ifndef NETWORK_NOT_USED
+    if (m_udp_socket)
+    {
+        return m_udp_socket->localPort();
+    }
+    else if (m_tcp_socket)
+    {
+        return m_tcp_socket->localPort();
+    }
+    else if (m_tcp_server)
+    {
+        return m_tcp_server->serverPort();
+    }
+#endif
+    return 0;
+}
+
+/*static*/ QStringList QMultiDevice::getAvailableIPs()
+{
+    QStringList ips;
+#ifndef NETWORK_NOT_USED
+    for (const auto& address : getNetworkAddresses())
+        ips.append(QHostAddress(address.ip().toIPv4Address()).toString());
+#endif
+    return ips;
+}
 
 uint32_t QMultiDevice::write(const QByteArray& data)
 {
     uint32_t count = 0;
     clearError();
-    if (m_serial)
+    if (0)
+    {
+    }
+#ifndef SERIALPORT_NOT_USED
+    else if (m_serial)
     {
         count = m_serial->write(data);
     }
+#endif
+#ifndef NETWORK_NOT_USED
     else if (m_udp_socket)
     {
         count = m_udp_socket->writeDatagram(
@@ -531,37 +629,56 @@ uint32_t QMultiDevice::write(const QByteArray& data)
             }
         }
     }
+#endif  // NETWORK_NOT_USED
+
     else
     {
         m_last_error = -1;
         m_last_error_string = tr("No active connection");
         emit errorOccurred(m_last_error_string);
     }
+
     if (count)
     {
         emit dataTransmitted(data);
+#ifndef SERIALPORT_NOT_USED
         if (m_serial)
+        {
             emit dataTransmittedTo(data, serialPortName());
-        else if (m_udp_socket || m_tcp_socket || m_tcp_server)
+        }
+#endif
+#ifndef NETWORK_NOT_USED
+        if (m_udp_socket || m_tcp_socket || m_tcp_server)
+        {
             emit dataTransmittedTo(data,
                                    QString("%1:%2").arg(remoteHost().toString()).arg(remotePort()));
+        }
+#endif
     }
     return count;
 }
 
 bool QMultiDevice::setDestination(const QString& dst)
 {
+#ifndef NETWORK_NOT_USED
     if (m_udp_socket || m_tcp_server)
     {
         m_remote_address = IPPORT(dst);
         return true;
     }
+#else
+    Q_UNUSED(dst);
+#endif
     return false;
 }
 
 uint32_t QMultiDevice::writeTo(const QString& dst, const QByteArray& data)
 {
-    if (m_serial)
+    if (0)
+    {
+    }
+#ifndef SERIALPORT_NOT_USED
+    else if (m_serial)
     {
         if (dst == serialPortName())
         {
@@ -572,6 +689,8 @@ uint32_t QMultiDevice::writeTo(const QString& dst, const QByteArray& data)
             m_last_error_string = tr("Wrong destination port name");
         }
     }
+#endif
+#ifndef NETWORK_NOT_USED
     else if (m_udp_socket || m_tcp_server)
     {
         m_remote_address = IPPORT(dst);
@@ -595,6 +714,7 @@ uint32_t QMultiDevice::writeTo(const QString& dst, const QByteArray& data)
             m_last_error_string = tr("Wrong destination address");
         }
     }
+#endif
     else
     {
         m_last_error_string = tr("No active connection");
@@ -607,11 +727,18 @@ uint32_t QMultiDevice::writeTo(const QString& dst, const QByteArray& data)
 uint32_t QMultiDevice::available()
 {
     clearError();
-    if (m_serial)
+    if (0)
+    {
+    }
+
+#ifndef SERIALPORT_NOT_USED
+    else if (m_serial)
     {
         uint32_t count = m_serial->bytesAvailable();
         return count;
     }
+#endif
+#ifndef NETWORK_NOT_USED
     else if (m_udp_socket)
     {
         uint32_t count = m_udp_socket->pendingDatagramSize();
@@ -635,6 +762,7 @@ uint32_t QMultiDevice::available()
             }
         }
     }
+#endif
 
     m_last_error = -1;
     m_last_error_string = tr("No active connection");
@@ -679,7 +807,11 @@ QByteArray QMultiDevice::readExpected(const uint32_t& expected_bytes)
 {
     QByteArray data;
     clearError();
-    if (m_serial)
+    if (0)
+    {
+    }
+#ifndef SERIALPORT_NOT_USED
+    else if (m_serial)
     {
         data = expected_bytes ? m_serial->read(expected_bytes) : m_serial->readAll();
         if (m_last_error)
@@ -687,6 +819,8 @@ QByteArray QMultiDevice::readExpected(const uint32_t& expected_bytes)
             data.clear();
         }
     }
+#endif
+#ifndef NETWORK_NOT_USED
     else if (m_udp_socket)
     {
         uint32_t count = expected_bytes ? expected_bytes : available();
@@ -736,6 +870,7 @@ QByteArray QMultiDevice::readExpected(const uint32_t& expected_bytes)
             }
         }
     }
+#endif
     else
     {
         m_last_error = -1;
@@ -745,15 +880,19 @@ QByteArray QMultiDevice::readExpected(const uint32_t& expected_bytes)
     if (!data.isEmpty())
     {
         emit dataReceived(data);
+#ifndef SERIALPORT_NOT_USED
         if (m_serial)
         {
             emit dataReceivedFrom(data, serialPortName());
         }
-        else if (m_udp_socket || m_tcp_socket || m_tcp_server)
+#endif
+#ifndef NETWORK_NOT_USED
+        if (m_udp_socket || m_tcp_socket || m_tcp_server)
         {
             emit dataReceivedFrom(data,
                                   QString("%1:%2").arg(remoteHost().toString()).arg(remotePort()));
         }
+#endif
     }
     return data;
 }
@@ -780,9 +919,11 @@ QByteArray QMultiDevice::transceive(const QByteArray& data,
     return {};
 }
 
+#ifndef NETWORK_NOT_USED
 /*static*/ bool QMultiDevice::equalSocketAddress(const QTcpSocket& l_socket,
                                                  const IPPORT& r_address)
 {
     return (l_socket.peerAddress().toIPv4Address() == r_address.host) &&
            (l_socket.peerPort() == r_address.port);
 }
+#endif

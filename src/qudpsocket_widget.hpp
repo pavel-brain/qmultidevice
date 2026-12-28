@@ -127,6 +127,7 @@ public:
 public slots:
     void refresh()
     {
+#ifndef NETWORK_NOT_USED
         if (m_remote_host_combobox->isEnabled())
         {
             QStringList hosts{"localhost"};
@@ -141,6 +142,9 @@ public slots:
             m_remote_host_combobox->addItems(hosts);
             m_remote_host_combobox->setCurrentText(current_host);
         }
+#else
+        m_remote_host_combobox->setCurrentText(tr("<Unsupported>"));
+#endif
     }
 
     void open()

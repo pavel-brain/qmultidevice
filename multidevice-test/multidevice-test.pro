@@ -8,6 +8,14 @@ DEFINES += \
     APP_NAME=\\\"$$TARGET\\\" \
     APP_VERSION=\\\"$$VERSION\\\"
 
+!contains(QT, serialport) {
+    DEFINES += SERIALPORT_NOT_USED
+}
+
+!contains(QT, network) {
+    DEFINES += NETWORK_NOT_USED
+}
+
 INCLUDEPATH += ../src
 
 SOURCES += \
