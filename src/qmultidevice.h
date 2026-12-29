@@ -9,6 +9,7 @@
 
 #ifndef SERIALPORT_NOT_USED
 #include <QtSerialPort/QSerialPort>
+// Linux: to install/remove CH340 driver -> "sudo modprobe ch341" / "sudo rmmod ch341"
 #endif
 
 #include <QMap>

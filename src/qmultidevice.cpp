@@ -186,6 +186,12 @@ void QMultiDevice::serialErrorOccurred(const QSerialPort::SerialPortError& error
         m_last_error = error;
         m_last_error_string = m_serial->errorString();
         emit errorOccurred(m_last_error_string);
+#ifdef Q_OS_LINUX
+        if (error == QSerialPort::SerialPortError::PermissionError) {
+            const QString m = "Try to run \"$ sudo usermod -aG dialout $USER\" and restart system";
+            emit interfaceStatus(m);
+        }
+#endif
         if ((error == QSerialPort::SerialPortError::ResourceError) ||
             (error == QSerialPort::SerialPortError::PermissionError))
         {
@@ -221,7 +227,7 @@ void QMultiDevice::serialErrorOccurred(const QSerialPort::SerialPortError& error
     for (const auto& port : QSerialPortInfo::availablePorts())
     {
         ports.append(port.portName() + " (" + port.description() + ")");
-        if ((port.vendorIdentifier() == vid_pid.first) &&
+        if (vid_pid.first && vid_pid.second && (port.vendorIdentifier() == vid_pid.first) &&
             (port.productIdentifier() == vid_pid.second))
         {
             found_by_vidpid.append(ports.count() - 1);
