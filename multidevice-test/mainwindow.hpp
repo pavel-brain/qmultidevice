@@ -31,7 +31,7 @@ public:
         QFont f("Monospace");
         f.setStyleHint(QFont::Monospace);
         m_log->setFont(f);
-        m_main_layout->addWidget(m_log);
+        m_main_layout->addWidget(m_log, 1);
 
         m_device = new QMultiDevice(this);
         QObject::connect(m_device,
